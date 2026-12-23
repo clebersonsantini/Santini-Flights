@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#0A1628" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Santini fligths" />
+  <title>Santini fligths</title>
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="apple-touch-icon" href="/icon-180.png" />
+  <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <img src="/icon-192.png" alt="Santini fligths" class="brand-icon" />
+      <div>
+        <h1>Santini fligths</h1>
+        <p id="status-subtitle" class="subtitle">Monitor de passagens e hotéis</p>
+      </div>
+    </div>
+    <button id="btn-nova-rota" class="btn-primary btn-sm">+ Nova rota</button>
+  </header>
+
+  <main class="container">
+    <div id="banner-demo" class="banner banner-demo hidden">
+      Modo demonstração ativo — preços simulados para teste (sem consumir cota da SerpApi).
+    </div>
+    <div id="banner-erro" class="banner banner-erro hidden"></div>
+
+    <!-- ABA: ROTAS -->
+    <section id="view-rotas" class="view active">
+      <div id="rotas-list" class="card-grid"></div>
+      <div id="rotas-empty" class="empty-state hidden">
+        <div class="empty-icon">✈️</div>
+        <h2>Nenhuma rota cadastrada</h2>
+        <p>Adicione uma rota para acompanhar os menores preços de voos e hospedagem.</p>
+        <button id="btn-empty-nova" class="btn-primary">Cadastrar primeira rota</button>
+      </div>
+    </section>
+
+    <!-- ABA: DETALHE DA ROTA -->
+    <section id="view-detalhe" class="view">
+      <div class="detail-header">
+        <button id="btn-voltar" class="btn-ghost">← Voltar</button>
+        <div class="detail-actions">
+          <button id="btn-atualizar-rota" class="btn-secondary btn-sm">Atualizar</button>
+          <button id="btn-editar-rota" class="btn-secondary btn-sm">Editar</button>
+          <button id="btn-apagar-rota" class="btn-danger btn-sm">Apagar</button>
+        </div>
+      </div>
+      <div id="detalhe-conteudo"></div>
+    </section>
+
+    <!-- ABA: ALERTAS -->
+    <section id="view-alertas" class="view">
+      <div class="section-head">
+        <h2>Alertas de preço</h2>
+        <button id="btn-marcar-lidos" class="btn-ghost btn-sm">Marcar todos como lidos</button>
+      </div>
+      <div id="alertas-list" class="stack"></div>
+      <div id="alertas-empty" class="empty-state hidden">
+        <div class="empty-icon">🔔</div>
+        <h2>Nenhum alerta ainda</h2>
+        <p>Quando uma passagem cair ou atingir seu preço-alvo, o alerta aparecerá aqui.</p>
+      </div>
+    </section>
+
+    <!-- ABA: CONFIGURAÇÕES -->
+    <section id="view-config" class="view">
+      <div class="card">
+        <h2>Conexão com o servidor</h2>
+        <p class="muted">O token é salvo apenas neste navegador/dispositivo.</p>
+        <label class="field">
+          <span>URL do servidor</span>
+          <input id="cfg-url" type="url" placeholder="http://192.168.0.10:8000" />
+        </label>
+        <label class="field">
+          <span>Token (APP_TOKEN)</span>
+          <input id="cfg-token" type="password" placeholder="Seu token secreto" />
+        </label>
+        <div class="btn-row">
+          <button id="btn-salvar-cfg" class="btn-primary">Salvar e testar</button>
+        </div>
+        <p id="cfg-feedback" class="feedback"></p>
+      </div>
+
+      <div class="card">
+        <h2>Instalar no iPhone (PWA)</h2>
+        <p class="muted">
+          Enquanto o arquivo <strong>.ipa</strong> nativo não for assinado em um Mac/Xcode,
+          você pode usar o <strong>Santini fligths</strong> como app direto no iPhone 17 Pro Max:
+          abra esta página no Safari, toque em <strong>Compartilhar</strong> e selecione
+          <strong>Adicionar à Tela de Início</strong>.
+        </p>
+      </div>
+    </section>
+  </main>
+
+  <nav class="tabbar" aria-label="Navegação principal">
+    <button class="tab active" data-tab="rotas">
+      <span class="tab-icon">✈️</span>
+      <span>Rotas</span>
+    </button>
+    <button class="tab" data-tab="alertas">
+      <span class="tab-icon">🔔</span>
+      <span>Alertas <em id="badge-alertas" class="badge hidden">0</em></span>
+    </button>
+    <button class="tab" data-tab="config">
+      <span class="tab-icon">⚙️</span>
+      <span>Ajustes</span>
+    </button>
+  </nav>
+
+  <!-- MODAL: NOVA / EDITAR ROTA -->
+  <div id="modal-rota" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modal-titulo">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2 id="modal-titulo">Nova rota</h2>
+        <button id="btn-fechar-modal" class="btn-ghost btn-sm" aria-label="Fechar">✕</button>
+      </div>
+      <form id="form-rota" class="stack">
+        <div class="row-iata">
+          <label class="field">
+            <span>Origem (IATA)</span>
+            <input id="inp-origem" maxlength="3" placeholder="CGR" required />
+          </label>
+          <button type="button" id="btn-swap" class="btn-secondary btn-swap" title="Inverter">⇄</button>
+          <label class="field">
+            <span>Destino (IATA)</span>
+            <input id="inp-destino" maxlength="3" placeholder="GRU" required />
+          </label>
+        </div>
+
+        <div class="field">
+          <span>Datas de ida</span>
+          <div class="date-add-row">
+            <input id="inp-data" type="date" />
+            <button type="button" id="btn-add-data" class="btn-secondary">Adicionar</button>
+          </div>
+          <div id="datas-chips" class="chips"></div>
+        </div>
+
+        <label class="checkbox-row">
+          <input id="inp-ida-volta" type="checkbox" />
+          <span>Voo de ida e volta</span>
+        </label>
+
+        <label id="wrap-volta" class="field hidden">
+          <span>Data de volta</span>
+          <input id="inp-volta" type="date" />
+        </label>
+
+        <div class="row-2">
+          <label class="field">
+            <span>Cidade (hotel)</span>
+            <input id="inp-cidade" placeholder="São Paulo" />
+          </label>
+          <label class="field">
+            <span>Noites</span>
+            <input id="inp-noites" type="number" min="1" max="30" value="1" />
+          </label>
+        </div>
+
+        <div class="row-2">
+          <label class="field">
+            <span>Artista / show</span>
+            <input id="inp-artista" placeholder="Opcional" />
+          </label>
+          <label class="field">
+            <span>País (ISO)</span>
+            <input id="inp-pais" maxlength="2" value="BR" />
+          </label>
+        </div>
+
+        <label class="field">
+          <span>Preço-alvo de alerta (R$, opcional)</span>
+          <input id="inp-alvo" type="number" min="1" step="0.01" placeholder="Ex.: 450" />
+        </label>
+
+        <label class="field">
+          <span>Notas (opcional)</span>
+          <textarea id="inp-notas" rows="2" placeholder="Ex.: Bagagem de mão apenas"></textarea>
+        </label>
+
+        <p id="form-erro" class="feedback error"></p>
+        <div class="btn-row">
+          <button type="button" id="btn-cancelar-rota" class="btn-ghost">Cancelar</button>
+          <button type="submit" id="btn-salvar-rota" class="btn-primary">Salvar rota</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

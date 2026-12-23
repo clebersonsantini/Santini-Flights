@@ -1,0 +1,14 @@
+services:
+  santini-fligths:
+    build: .
+    container_name: santini-fligths-server
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
+    volumes:
+      - santini_data:/data
+
+volumes:
+  santini_data:
