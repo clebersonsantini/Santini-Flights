@@ -1,0 +1,143 @@
+name: Build Santini fligths (.ipa)
+
+on:
+  workflow_dispatch:
+    inputs:
+      export_signed:
+        description: "Gerar .ipa assinado (requer secrets Apple Developer)"
+        required: false
+        type: boolean
+        default: false
+  push:
+    branches: [main]
+
+jobs:
+  backend-tests:
+    name: Testes do Servidor (Python)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Instalar dependências
+        run: pip install -r servidor/requirements-dev.txt
+      - name: Rodar pytest
+        run: pytest -v servidor/tests
+
+  build-ios:
+    name: Build e Testes iOS (macOS)
+    runs-on: macos-15
+    needs: backend-tests
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Instalar XcodeGen
+        run: brew install xcodegen
+
+      - name: Gerar projeto Xcode
+        working-directory: ios
+        run: xcodegen generate
+
+      - name: Executar testes unitários no Simulador iPhone
+        working-directory: ios
+        run: |
+          UDID=$(xcrun simctl list devices available -j | python3 -c "
+          import json, sys
+          data = json.load(sys.stdin)['devices']
+          candidates = []
+          for rt, devs in sorted(data.items()):
+              if 'iOS' in rt:
+                  for d in devs:
+                      if 'iPhone' in d['name'] and d.get('isAvailable'):
+                          candidates.append((rt, d['name'], d['udid']))
+          if not candidates:
+              sys.exit('Nenhum simulador iPhone disponível')
+          print(candidates[-1][2])
+          ")
+          echo "Usando simulador UDID: $UDID"
+          xcodebuild test \
+            -project SantiniFligths.xcodeproj \
+            -scheme SantiniFligths \
+            -destination "platform=iOS Simulator,id=$UDID" \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Gerar .ipa não assinado (para AltStore / Sideloadly)
+        if: ${{ !inputs.export_signed }}
+        working-directory: ios
+        run: |
+          xcodebuild archive \
+            -project SantiniFligths.xcodeproj \
+            -scheme SantiniFligths \
+            -configuration Release \
+            -destination "generic/platform=iOS" \
+            -archivePath build/SantiniFligths.xcarchive \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY=""
+          mkdir -p build/ipa/Payload
+          cp -r build/SantiniFligths.xcarchive/Products/Applications/SantiniFligths.app build/ipa/Payload/
+          cd build/ipa && zip -r ../Santini-fligths-unsigned.ipa Payload
+
+      - name: Enviar artifact (.ipa não assinado)
+        if: ${{ !inputs.export_signed }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: Santini-fligths-unsigned-ipa
+          path: ios/build/Santini-fligths-unsigned.ipa
+
+      - name: Publicar .ipa em Releases (download direto)
+        if: ${{ !inputs.export_signed }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "build-${{ github.run_number }}-${{ github.run_attempt }}" \
+            ios/build/Santini-fligths-unsigned.ipa \
+            --title "Santini Flights - build ${{ github.run_number }}" \
+            --notes "IPA não assinado (instalar com Sideloadly ou AltStore)." \
+            --target "${{ github.sha }}" \
+            --latest
+
+      - name: Gerar .ipa assinado (Apple Developer)
+        if: ${{ inputs.export_signed }}
+        working-directory: ios
+        env:
+          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          CERT_BASE64: ${{ secrets.APPLE_CERT_P12_BASE64 }}
+          CERT_PASS: ${{ secrets.APPLE_CERT_PASSWORD }}
+          PROFILE_BASE64: ${{ secrets.APPLE_PROVISIONING_PROFILE_BASE64 }}
+        run: |
+          set -euo pipefail
+          KEYCHAIN=$RUNNER_TEMP/build.keychain-db
+          security create-keychain -p "ci-pass" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "ci-pass" "$KEYCHAIN"
+          echo "$CERT_BASE64" | base64 --decode > $RUNNER_TEMP/cert.p12
+          security import $RUNNER_TEMP/cert.p12 -P "$CERT_PASS" -A -t cert -f pkcs12 -k "$KEYCHAIN"
+          security list-keychain -d user -s "$KEYCHAIN"
+          mkdir -p ~/Library/MobileDevice/Provisioning\ Profiles
+          echo "$PROFILE_BASE64" | base64 --decode > ~/Library/MobileDevice/Provisioning\ Profiles/app.mobileprovision
+
+          sed "s/SEU_TEAM_ID/${TEAM_ID}/g" ExportOptions.plist > build/ExportOptions.plist
+          xcodebuild archive \
+            -project SantiniFligths.xcodeproj \
+            -scheme SantiniFligths \
+            -configuration Release \
+            -destination "generic/platform=iOS" \
+            -archivePath build/SantiniFligths.xcarchive \
+            DEVELOPMENT_TEAM="$TEAM_ID" \
+            -allowProvisioningUpdates
+          xcodebuild -exportArchive \
+            -archivePath build/SantiniFligths.xcarchive \
+            -exportOptionsPlist build/ExportOptions.plist \
+            -exportPath build/ipa \
+            -allowProvisioningUpdates
+
+      - name: Enviar artifact (.ipa assinado)
+        if: ${{ inputs.export_signed }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: Santini-fligths-signed-ipa
+          path: ios/build/ipa/*.ipa
