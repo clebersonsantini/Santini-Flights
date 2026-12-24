@@ -10,6 +10,7 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY server.py .
+COPY aeroportos.py .
 COPY web ./web
 
 RUN mkdir -p /data && useradd --create-home appuser && chown -R appuser:appuser /data /app

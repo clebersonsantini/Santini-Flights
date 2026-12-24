@@ -28,8 +28,10 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from aeroportos import buscar_aeroportos
+
 APP_NAME = "Santini fligths"
-APP_VERSION = "1.0.0"
+APP_VERSION = "1.0.1"
 BASE_DIR = Path(__file__).resolve().parent
 WEB_DIR = BASE_DIR / "web"
 
@@ -499,6 +501,11 @@ def health():
         "serpapi_configurada": bool(os.getenv("SERPAPI_KEY", "").strip()),
         "ticketmaster_configurada": bool(os.getenv("TICKETMASTER_KEY", "").strip()),
     }
+
+
+@app.get("/aeroportos")
+def listar_aeroportos(q: str = Query(default="", max_length=80), limite: int = Query(default=25, ge=1, le=60)):
+    return buscar_aeroportos(q, limite=limite)
 
 
 @app.post("/rotas", dependencies=[Depends(auth)])

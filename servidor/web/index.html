@@ -124,14 +124,16 @@
       </div>
       <form id="form-rota" class="stack">
         <div class="row-iata">
-          <label class="field">
-            <span>Origem (IATA)</span>
-            <input id="inp-origem" maxlength="3" placeholder="CGR" required />
+          <label class="field airport-field">
+            <span>Origem (cidade ou IATA)</span>
+            <input id="inp-origem" autocomplete="off" placeholder="Ex.: Campo Grande ou CGR" required />
+            <div id="sug-origem" class="suggestions hidden"></div>
           </label>
           <button type="button" id="btn-swap" class="btn-secondary btn-swap" title="Inverter">⇄</button>
-          <label class="field">
-            <span>Destino (IATA)</span>
-            <input id="inp-destino" maxlength="3" placeholder="GRU" required />
+          <label class="field airport-field">
+            <span>Destino (cidade ou IATA)</span>
+            <input id="inp-destino" autocomplete="off" placeholder="Ex.: São Paulo ou GRU" required />
+            <div id="sug-destino" class="suggestions hidden"></div>
           </label>
         </div>
 

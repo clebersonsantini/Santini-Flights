@@ -14,6 +14,9 @@ struct NovaRotaView: View {
     @State private var salvando = false
     @State private var erro: String? = nil
 
+    @State private var escolhendoOrigem = false
+    @State private var escolhendoDestino = false
+
     init(rotaEdicao: Rota? = nil, onSalvo: (() -> Void)? = nil) {
         self.rotaEdicao = rotaEdicao
         self.onSalvo = onSalvo
@@ -32,22 +35,29 @@ struct NovaRotaView: View {
         NavigationStack {
             Form {
                 Section("Trecho") {
-                    HStack {
-                        TextField("Origem (CGR)", text: $rota.origem)
-                            .textInputAutocapitalization(.characters)
-                            .autocorrectionDisabled()
-                        Button {
-                            let tmp = rota.origem
-                            rota.origem = rota.destino
-                            rota.destino = tmp
-                        } label: {
-                            Image(systemName: "arrow.left.arrow.right.circle.fill")
-                                .font(.title3)
-                        }
-                        .buttonStyle(.borderless)
-                        TextField("Destino (GRU)", text: $rota.destino)
-                            .textInputAutocapitalization(.characters)
-                            .autocorrectionDisabled()
+                    AirportFieldRow(
+                        label: "Origem",
+                        icone: "airplane.departure",
+                        codigo: rota.origem
+                    ) {
+                        escolhendoOrigem = true
+                    }
+
+                    AirportFieldRow(
+                        label: "Destino",
+                        icone: "airplane.arrival",
+                        codigo: rota.destino
+                    ) {
+                        escolhendoDestino = true
+                    }
+
+                    Button {
+                        let tmp = rota.origem
+                        rota.origem = rota.destino
+                        rota.destino = tmp
+                    } label: {
+                        Label("Inverter origem e destino", systemImage: "arrow.up.arrow.down")
+                            .font(.subheadline)
                     }
 
                     Toggle("Voo de ida e volta", isOn: $idaEVolta)
@@ -138,6 +148,24 @@ struct NovaRotaView: View {
                     .disabled(salvando)
                 }
             }
+            .sheet(isPresented: $escolhendoOrigem) {
+                AirportPickerView(titulo: "Aeroporto de origem", codigoSelecionado: $rota.origem)
+            }
+            .sheet(isPresented: $escolhendoDestino) {
+                AirportPickerView(
+                    titulo: "Aeroporto de destino",
+                    codigoSelecionado: Binding(
+                        get: { rota.destino },
+                        set: { novoCodigo in
+                            rota.destino = novoCodigo
+                            if rota.cidade.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                               let opt = AirportCatalog.byCode(novoCodigo) {
+                                rota.cidade = opt.city.components(separatedBy: " / ").first ?? opt.city
+                            }
+                        }
+                    )
+                )
+            }
         }
     }
 
@@ -177,6 +205,64 @@ struct NovaRotaView: View {
             dismiss()
         } catch {
             erro = error.localizedDescription
+        }
+    }
+}
+
+private struct AirportFieldRow: View {
+    let label: String
+    let icone: String
+    let codigo: String
+    let acao: () -> Void
+
+    private var opcao: AirportOption? {
+        AirportCatalog.byCode(codigo)
+    }
+
+    var body: some View {
+        Button(action: acao) {
+            HStack(spacing: 12) {
+                Image(systemName: icone)
+                    .foregroundStyle(Theme.accent)
+                    .frame(width: 22)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(label)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    if let opcao {
+                        Text(opcao.tituloExibicao)
+                            .font(.subheadline.bold())
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                    } else if !codigo.isEmpty {
+                        Text(codigo.uppercased())
+                            .font(.subheadline.bold())
+                            .foregroundStyle(.primary)
+                    } else {
+                        Text("Toque para escolher a cidade ou aeroporto")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+                Spacer()
+
+                if !codigo.isEmpty {
+                    Text(codigo.uppercased())
+                        .font(.caption.bold().monospaced())
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(Theme.accent.opacity(0.18))
+                        .foregroundStyle(Theme.accent)
+                        .clipShape(RoundedRectangle(cornerRadius: 6))
+                }
+
+                Image(systemName: "chevron.right")
+                    .font(.caption.bold())
+                    .foregroundStyle(.tertiary)
+            }
+            .padding(.vertical, 2)
         }
     }
 }

@@ -5,6 +5,7 @@ final class SantiniFligthsTests: XCTestCase {
     func testValidacaoIATA() {
         XCTAssertTrue(Validadores.iataValido("CGR"))
         XCTAssertTrue(Validadores.iataValido(" gru "))
+        XCTAssertTrue(Validadores.iataValido("SAO"))
         XCTAssertFalse(Validadores.iataValido("CG"))
         XCTAssertFalse(Validadores.iataValido("GRUU"))
         XCTAssertFalse(Validadores.iataValido("12A"))
@@ -14,13 +15,34 @@ final class SantiniFligthsTests: XCTestCase {
         var r = Rota(origem: "CGR", destino: "CGR", datas: ["2027-05-10"])
         XCTAssertNotNil(RotaPayload(from: r).validar())
 
-        r.destino = "GRU"
+        r.destino = "SAO"
         r.dataVolta = "2027-05-09"
         XCTAssertNotNil(RotaPayload(from: r).validar())
 
         r.dataVolta = "2027-05-15"
         r.precoAlvo = 450
         XCTAssertNil(RotaPayload(from: r).validar())
+    }
+
+    func testBuscaAeroportosPorCidadeSemAcento() {
+        let sp = AirportCatalog.search("sao paulo")
+        XCTAssertFalse(sp.isEmpty)
+        XCTAssertEqual(sp.first?.code, "SAO")
+        XCTAssertTrue(sp.first?.isAllAirports == true)
+        XCTAssertTrue(sp.contains(where: { $0.code == "GRU" }))
+        XCTAssertTrue(sp.contains(where: { $0.code == "CGH" }))
+        XCTAssertTrue(sp.contains(where: { $0.code == "VCP" }))
+
+        let rio = AirportCatalog.search("Rio de Janeiro")
+        XCTAssertEqual(rio.first?.code, "RIO")
+        XCTAssertTrue(rio.contains(where: { $0.code == "GIG" }))
+        XCTAssertTrue(rio.contains(where: { $0.code == "SDU" }))
+
+        let gru = AirportCatalog.search("guarulhos")
+        XCTAssertEqual(gru.first?.code, "GRU")
+
+        let cgr = AirportCatalog.search("cgr")
+        XCTAssertEqual(cgr.first?.code, "CGR")
     }
 
     func testDecodeRelatorio() throws {
@@ -51,7 +73,7 @@ final class SantiniFligthsTests: XCTestCase {
     }
 
     func testGoogleVoosURL() {
-        let url = Validadores.googleVoosURL(origem: "CGR", destino: "GRU", ida: "2027-05-10", volta: "2027-05-15")
+        let url = Validadores.googleVoosURL(origem: "CGR", destino: "SAO", ida: "2027-05-10", volta: "2027-05-15")
         XCTAssertNotNil(url)
         XCTAssertTrue(url!.absoluteString.contains("returning"))
         XCTAssertTrue(url!.absoluteString.contains("curr=BRL"))

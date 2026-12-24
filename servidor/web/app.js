@@ -415,6 +415,53 @@
     $("inp-data").value = "";
   });
 
+  const sugTimers = {};
+  function wireAirportAutocomplete(inputId, listId, isDestino) {
+    const inp = $(inputId);
+    const box = $(listId);
+    inp.addEventListener("input", () => {
+      clearTimeout(sugTimers[inputId]);
+      const q = inp.value.trim();
+      sugTimers[inputId] = setTimeout(async () => {
+        try {
+          const items = await api(`/aeroportos?q=${encodeURIComponent(q)}&limite=10`);
+          if (!items.length) {
+            box.classList.add("hidden");
+            return;
+          }
+          box.innerHTML = items
+            .map(
+              (a) => `<button type="button" class="suggestion-item" data-code="${esc(a.code)}" data-city="${esc(a.city)}">
+                <span>
+                  ${esc(a.all_airports ? `${a.city} — Todos os aeroportos` : `${a.city} — ${a.name}`)}
+                  <small>${esc(a.all_airports && a.included.length ? a.included.join(", ") : [a.region, a.country].filter(Boolean).join(", "))}</small>
+                </span>
+                <span class="suggestion-code">${esc(a.code)}</span>
+              </button>`
+            )
+            .join("");
+          box.classList.remove("hidden");
+          box.querySelectorAll(".suggestion-item").forEach((btn) => {
+            btn.addEventListener("mousedown", (ev) => {
+              ev.preventDefault();
+              inp.value = btn.dataset.code;
+              if (isDestino && !$("inp-cidade").value.trim()) {
+                $("inp-cidade").value = btn.dataset.city.split(" / ")[0];
+              }
+              box.classList.add("hidden");
+            });
+          });
+        } catch (_) {
+          box.classList.add("hidden");
+        }
+      }, 150);
+    });
+    inp.addEventListener("focus", () => inp.dispatchEvent(new Event("input")));
+    inp.addEventListener("blur", () => setTimeout(() => box.classList.add("hidden"), 150));
+  }
+  wireAirportAutocomplete("inp-origem", "sug-origem", false);
+  wireAirportAutocomplete("inp-destino", "sug-destino", true);
+
   $("form-rota").addEventListener("submit", async (e) => {
     e.preventDefault();
     $("form-erro").textContent = "";

@@ -331,3 +331,24 @@ def test_pwa_static_routes(client):
     assert client.get("/app.js").status_code == 200
     assert client.get("/manifest.json").status_code == 200
     assert client.get("/sw.js").status_code == 200
+
+
+def test_aeroportos_autocomplete(client):
+    # Busca sem acento deve retornar SAO (Todos os aeroportos) primeiro + GRU, CGH, VCP
+    resp = client.get("/aeroportos?q=sao%20paulo")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data[0]["code"] == "SAO"
+    assert data[0]["all_airports"] is True
+    codes = {a["code"] for a in data}
+    assert {"GRU", "CGH", "VCP"}.issubset(codes)
+
+    # Busca por nome do aeroporto específico
+    gru = client.get("/aeroportos?q=guarulhos").json()
+    assert gru[0]["code"] == "GRU"
+
+    # Busca vazia retorna populares incluindo CGR e SAO
+    pop = client.get("/aeroportos").json()
+    pop_codes = {a["code"] for a in pop}
+    assert {"CGR", "SAO", "RIO"}.issubset(pop_codes)
+

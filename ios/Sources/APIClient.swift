@@ -10,13 +10,13 @@ enum APIError: LocalizedError, Equatable {
     var errorDescription: String? {
         switch self {
         case .urlInvalida:
-            return "URL do servidor inválida. Confira na aba Ajustes."
+            return "URL do servidor inválida. Informe http://IP:8000 ou https://seu-servidor na aba Ajustes."
         case .naoAutorizado:
             return "Token inválido ou ausente. Confira o APP_TOKEN na aba Ajustes."
         case .servidorErro(_, let msg):
             return msg
         case .rede(let msg):
-            return "Sem conexão com o servidor: \(msg)"
+            return msg
         }
     }
 }
@@ -58,6 +58,8 @@ enum KeychainStore {
 final class AppSettings: ObservableObject {
     static let shared = AppSettings()
 
+    static let urlPadraoExemplo = "http://192.168.0.10:8000"
+
     private let urlKey = "santini_server_url"
     private let lembretesKey = "santini_lembretes_ativos"
 
@@ -78,8 +80,12 @@ final class AppSettings: ObservableObject {
             .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
     }
 
+    var usandoURLExemplo: Bool {
+        baseURL == Self.urlPadraoExemplo || baseURL.isEmpty
+    }
+
     init() {
-        self.serverURL = UserDefaults.standard.string(forKey: urlKey) ?? "http://192.168.0.10:8000"
+        self.serverURL = UserDefaults.standard.string(forKey: urlKey) ?? Self.urlPadraoExemplo
         self.token = KeychainStore.lerToken()
         if UserDefaults.standard.object(forKey: lembretesKey) == nil {
             self.lembretesAtivos = true
@@ -104,17 +110,20 @@ final class APIClient {
         _ caminho: String,
         metodo: String = "GET",
         corpo: Data? = nil,
-        autenticado: Bool = true
+        autenticado: Bool = true,
+        timeout: TimeInterval = 45
     ) async throws -> Data {
         let settings = AppSettings.shared
         guard let url = URL(string: settings.baseURL + caminho),
-              url.scheme == "http" || url.scheme == "https" else {
+              url.scheme == "http" || url.scheme == "https",
+              url.host != nil else {
             throw APIError.urlInvalida
         }
 
         var req = URLRequest(url: url)
         req.httpMethod = metodo
         req.httpBody = corpo
+        req.timeoutInterval = timeout
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         if autenticado && !settings.token.isEmpty {
             req.setValue(settings.token, forHTTPHeaderField: "x-token")
@@ -123,7 +132,7 @@ final class APIClient {
         do {
             let (data, response) = try await session.data(for: req)
             guard let http = response as? HTTPURLResponse else {
-                throw APIError.rede("Resposta inválida.")
+                throw APIError.rede("Resposta inválida do servidor.")
             }
             if http.statusCode == 401 {
                 throw APIError.naoAutorizado
@@ -135,18 +144,38 @@ final class APIClient {
             return data
         } catch let err as APIError {
             throw err
+        } catch let urlErr as URLError {
+            throw APIError.rede(Self.diagnosticarErroRede(urlErr, urlBase: settings.baseURL))
         } catch {
-            throw APIError.rede(error.localizedDescription)
+            throw APIError.rede("Sem conexão com o servidor: \(error.localizedDescription)")
         }
     }
 
-    func fetch<T: Decodable>(_ caminho: String, autenticado: Bool = true) async throws -> T {
-        let data = try await request(caminho, autenticado: autenticado)
+    static func diagnosticarErroRede(_ err: URLError, urlBase: String) -> String {
+        let avisoExemplo = urlBase == AppSettings.urlPadraoExemplo
+            ? " O endereço 192.168.0.10 é apenas um exemplo — troque pelo IP real do servidor ou pela URL HTTPS."
+            : ""
+        switch err.code {
+        case .timedOut:
+            return "Tempo esgotado ao acessar \(urlBase). Verifique se o servidor Python está ligado, se o iPhone está no mesmo Wi-Fi e se o Firewall libera a porta 8000.\(avisoExemplo)"
+        case .cannotConnectToHost, .cannotFindHost:
+            return "Não foi possível encontrar o servidor em \(urlBase).\(avisoExemplo)"
+        case .notConnectedToInternet:
+            return "iPhone sem acesso à internet ou à rede local."
+        case .appTransportSecurityRequiresSecureConnection:
+            return "O iOS bloqueou conexão HTTP externa. Use HTTPS fora da rede Wi-Fi local."
+        default:
+            return "Sem conexão com o servidor: \(err.localizedDescription)\(avisoExemplo)"
+        }
+    }
+
+    func fetch<T: Decodable>(_ caminho: String, autenticado: Bool = true, timeout: TimeInterval = 45) async throws -> T {
+        let data = try await request(caminho, autenticado: autenticado, timeout: timeout)
         return try JSONDecoder().decode(T.self, from: data)
     }
 
-    func health() async throws -> StatusSaude {
-        try await fetch("/health", autenticado: false)
+    func health(timeout: TimeInterval = 10) async throws -> StatusSaude {
+        try await fetch("/health", autenticado: false, timeout: timeout)
     }
 
     func listarRotas() async throws -> [Rota] {
@@ -169,7 +198,7 @@ final class APIClient {
     }
 
     func coletarAgora(id: Int) async throws {
-        _ = try await request("/rotas/\(id)/coletar?sincrono=true", metodo: "POST")
+        _ = try await request("/rotas/\(id)/coletar?sincrono=true", metodo: "POST", timeout: 120)
     }
 
     func relatorio(id: Int) async throws -> Relatorio {
