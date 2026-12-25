@@ -8,6 +8,11 @@ on:
         required: false
         type: boolean
         default: false
+      skip_tests:
+        description: "Pular testes no simulador (build rápido)"
+        required: false
+        type: boolean
+        default: false
   push:
     branches: [main]
 
@@ -29,17 +34,27 @@ jobs:
     name: Build e Testes iOS (macOS)
     runs-on: macos-15-intel
     needs: backend-tests
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
 
-      - name: Instalar XcodeGen
-        run: brew install xcodegen
+      - name: Instalar XcodeGen (binário oficial rápido)
+        run: |
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            curl -sL "https://github.com/yonaskolb/XcodeGen/releases/download/2.42.0/xcodegen.zip" -o /tmp/xcodegen.zip
+            unzip -q -o /tmp/xcodegen.zip -d /tmp/
+            sudo /tmp/xcodegen/install.sh
+            rm -rf /tmp/xcodegen /tmp/xcodegen.zip
+          fi
+          xcodegen --version
 
       - name: Gerar projeto Xcode
         working-directory: ios
         run: xcodegen generate
 
       - name: Executar testes unitários no Simulador iPhone
+        if: ${{ !inputs.skip_tests }}
         working-directory: ios
         run: |
           UDID=$(xcrun simctl list devices available -j | python3 -c "
@@ -78,9 +93,34 @@ jobs:
           mkdir -p build/ipa/Payload
           cp -r build/SantiniFligths.xcarchive/Products/Applications/SantiniFligths.app build/ipa/Payload/
           cd build/ipa && zip -r ../Santini-fligths-unsigned.ipa Payload
+          ls -lh ../Santini-fligths-unsigned.ipa
+
+      - name: Publicar .ipa direto na branch downloads
+        if: ${{ !inputs.export_signed }}
+        run: |
+          set -euo pipefail
+          IPA_SRC="$PWD/ios/build/Santini-fligths-unsigned.ipa"
+          VER=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" ios/build/SantiniFligths.xcarchive/Products/Applications/SantiniFligths.app/Info.plist)
+          BUILD=$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" ios/build/SantiniFligths.xcarchive/Products/Applications/SantiniFligths.app/Info.plist)
+          TMPDIR_DL=$(mktemp -d)
+          cp "$IPA_SRC" "$TMPDIR_DL/Santini-fligths-unsigned.ipa"
+          cat > "$TMPDIR_DL/README.md" <<EOF
+          # Santini fligths — Downloads
+
+          - Versão ${VER} (build ${BUILD}, arm64, iOS 17+): [Santini-fligths-unsigned.ipa](https://github.com/${{ github.repository }}/raw/downloads/Santini-fligths-unsigned.ipa)
+          EOF
+          cd "$TMPDIR_DL"
+          git init -b downloads
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add -f Santini-fligths-unsigned.ipa README.md
+          git commit -m "Publish Santini-fligths-unsigned.ipa v${VER} (build ${BUILD})"
+          git remote add origin "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git"
+          git push --force origin downloads
 
       - name: Enviar artifact (.ipa não assinado)
         if: ${{ !inputs.export_signed }}
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: Santini-fligths-unsigned-ipa
