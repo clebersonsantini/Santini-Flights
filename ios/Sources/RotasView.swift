@@ -1,7 +1,9 @@
 import SwiftUI
 
 struct RotasView: View {
+    @EnvironmentObject private var settings: AppSettings
     @Binding var alertasNaoLidos: Int
+    @Binding var abaSelecionada: AppTab
 
     @State private var rotas: [Rota] = []
     @State private var busca = ""
@@ -22,23 +24,62 @@ struct RotasView: View {
         }
     }
 
+    private var precisaConfigurarModoDireto: Bool {
+        settings.modo == .direto && !settings.modoDiretoPronto
+    }
+
     var body: some View {
         NavigationStack {
             List {
+                if precisaConfigurarModoDireto {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Label("Funciona direto no iPhone — sem servidor!", systemImage: "iphone.radiowaves.left.and.right")
+                            .font(.subheadline.bold())
+                            .foregroundStyle(Theme.accent)
+                        Text("Adicione sua chave gratuita da SerpApi em Ajustes para buscar preços reais do Google Voos e Google Hotéis, ou ative o modo demonstração para testar agora.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                        HStack(spacing: 10) {
+                            Button("Abrir Ajustes") {
+                                abaSelecionada = .ajustes
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.small)
+
+                            Button("Testar em demo") {
+                                settings.modoDemoLocal = true
+                                Task { await carregar() }
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                        }
+                    }
+                    .padding(.vertical, 6)
+                }
+
                 if demoAtivo {
-                    Label("Modo demonstração ativo (preços simulados).", systemImage: "sparkles")
+                    Label("Modo demonstração ativo (preços simulados para teste).", systemImage: "sparkles")
                         .font(.footnote)
                         .foregroundStyle(Theme.accent)
                 }
 
                 if let erro {
-                    VStack(alignment: .leading, spacing: 4) {
+                    VStack(alignment: .leading, spacing: 6) {
                         Label("Atenção", systemImage: "exclamationmark.triangle.fill")
                             .font(.subheadline.bold())
                             .foregroundStyle(.red)
                         Text(erro)
                             .font(.footnote)
                             .foregroundStyle(.secondary)
+                        if settings.modo == .remoto {
+                            Button("Usar modo direto no iPhone (sem servidor)") {
+                                settings.modo = .direto
+                                self.erro = nil
+                                Task { await carregar() }
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.small)
+                        }
                     }
                     .padding(.vertical, 4)
                 }
@@ -61,7 +102,7 @@ struct RotasView: View {
                 }
             }
             .overlay {
-                if !carregando && rotas.isEmpty && erro == nil {
+                if !carregando && rotas.isEmpty && erro == nil && !precisaConfigurarModoDireto {
                     ContentUnavailableView {
                         Label("Nenhuma rota ainda", systemImage: "airplane.departure")
                     } description: {
@@ -111,6 +152,12 @@ struct RotasView: View {
             .task {
                 await carregar()
             }
+            .onChange(of: settings.modo) { _, _ in
+                Task { await carregar() }
+            }
+            .onChange(of: settings.modoDemoLocal) { _, _ in
+                Task { await carregar() }
+            }
         }
     }
 
@@ -120,6 +167,8 @@ struct RotasView: View {
 
         if let saude = try? await APIClient.shared.health() {
             demoAtivo = saude.demo
+        } else {
+            demoAtivo = settings.modo == .direto && settings.modoDemoLocal
         }
 
         do {
@@ -193,7 +242,7 @@ private struct RotaRowView: View {
                     Text("Aviso: \(err)")
                         .font(.caption2)
                         .foregroundStyle(.orange)
-                        .lineLimit(1)
+                        .lineLimit(2)
                 }
             }
 

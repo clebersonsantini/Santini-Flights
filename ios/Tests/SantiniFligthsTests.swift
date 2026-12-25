@@ -45,6 +45,56 @@ final class SantiniFligthsTests: XCTestCase {
         XCTAssertEqual(cgr.first?.code, "CGR")
     }
 
+    @MainActor
+    func testDeteccaoHTML() {
+        let html = "<!doctype html><html><body>Google</body></html>".data(using: .utf8)!
+        let json = "{\"status\":\"ok\"}".data(using: .utf8)!
+        XCTAssertTrue(APIClient.pareceHTML(html))
+        XCTAssertFalse(APIClient.pareceHTML(json))
+    }
+
+    @MainActor
+    func testLocalDataStoreCicloCompleto() async throws {
+        let tempURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("santini_test_\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: tempURL) }
+
+        let store = LocalDataStore(storageURL: tempURL)
+        let payload = RotaPayload(from: Rota(
+            origem: "CGR",
+            destino: "SAO",
+            datas: ["2027-06-10", "2027-06-15"],
+            dataVolta: "2027-06-20",
+            cidade: "São Paulo",
+            noitesHotel: 2,
+            precoAlvo: 5000.0
+        ))
+        let rid = store.criarRota(payload)
+        try await store.coletarRota(id: rid, serpApiKey: "", demo: true)
+
+        let rotas = store.listarRotas()
+        XCTAssertEqual(rotas.count, 1)
+        XCTAssertNotNil(rotas[0].menorPreco)
+        XCTAssertEqual(rotas[0].alertasNaoLidos, 2)
+
+        let rel = try store.relatorio(id: rid)
+        XCTAssertEqual(rel.datas.count, 2)
+        XCTAssertEqual(rel.hotel.count, 1)
+        XCTAssertEqual(rel.estatisticas.totalColetas, 2)
+        XCTAssertNotNil(rel.googleVoosUrl)
+
+        // Persistência ao recarregar do disco
+        let reloaded = LocalDataStore(storageURL: tempURL)
+        XCTAssertEqual(reloaded.listarRotas().count, 1)
+        reloaded.marcarTodosLidos()
+        XCTAssertEqual(reloaded.listarRotas()[0].alertasNaoLidos, 0)
+
+        // Exclusão em cascata
+        reloaded.apagarRota(id: rid)
+        XCTAssertTrue(reloaded.listarRotas().isEmpty)
+        XCTAssertTrue(reloaded.listarAlertas().isEmpty)
+    }
+
     func testDecodeRelatorio() throws {
         let json = """
         {

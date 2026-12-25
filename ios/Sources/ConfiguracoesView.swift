@@ -10,61 +10,109 @@ struct ConfiguracoesView: View {
     var body: some View {
         NavigationStack {
             Form {
-                if settings.usandoURLExemplo {
-                    Section {
-                        Label {
-                            Text("O endereço **192.168.0.10** é apenas um exemplo. O app precisa se conectar ao **servidor Python** (`servidor/server.py`) ligado na sua rede ou hospedado com HTTPS.")
-                                .font(.footnote)
-                        } icon: {
-                            Image(systemName: "info.circle.fill")
-                                .foregroundStyle(.orange)
-                        }
-                    }
-                }
-
                 Section {
-                    TextField("URL do servidor (ex.: https://...)", text: $settings.serverURL)
-                        .keyboardType(.URL)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-
-                    SecureField("Token (APP_TOKEN)", text: $settings.token)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-
-                    Button {
-                        Task { await testarConexao() }
-                    } label: {
-                        HStack {
-                            if testando {
-                                ProgressView()
-                            } else {
-                                Image(systemName: "network")
-                            }
-                            Text(testando ? "Testando..." : "Testar conexão")
+                    Picker("Modo de funcionamento", selection: $settings.modo) {
+                        ForEach(ModoOperacao.allCases) { modo in
+                            Text(modo.titulo).tag(modo)
                         }
                     }
-                    .disabled(testando)
-
-                    if let resultadoTeste {
-                        Label(resultadoTeste, systemImage: testeOk ? "checkmark.circle.fill" : "xmark.circle.fill")
-                            .font(.footnote)
-                            .foregroundStyle(testeOk ? Theme.accent : .red)
+                    .pickerStyle(.inline)
+                    .labelsHidden()
+                    .onChange(of: settings.modo) { _, _ in
+                        resultadoTeste = nil
                     }
                 } header: {
-                    Text("Servidor Santini fligths")
+                    Text("Como o app busca os preços")
                 } footer: {
-                    Text("O token fica salvo com segurança no Keychain do iPhone. Fora de casa, utilize uma URL HTTPS.")
+                    Text(
+                        settings.modo == .direto
+                        ? "Recomendado: o app funciona sozinho no iPhone, sem precisar ligar computador nem configurar servidor."
+                        : "Use apenas se você tiver o servidor Python (servidor/server.py) rodando em um PC ou na nuvem."
+                    )
                 }
 
-                Section("Como ativar o servidor") {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("1. **Na mesma rede Wi-Fi:** rode `uvicorn server:app --host 0.0.0.0 --port 8000` na pasta `servidor/` e coloque aqui o IP real do computador (ex.: `http://192.168.1.25:8000`).")
-                        Text("2. **Em qualquer lugar (4G/5G):** hospede o `servidor/Dockerfile` no Render, Railway ou VPS com HTTPS e cole a URL aqui.")
-                        Text("3. **Sem gastar cota SerpApi:** defina `DEMO_MODE=true` no servidor para testar todas as buscas.")
+                if settings.modo == .direto {
+                    Section {
+                        SecureField("Chave da SerpApi (obrigatória p/ preços reais)", text: $settings.serpApiKey)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+
+                        Link(destination: URL(string: "https://serpapi.com/manage-api-key")!) {
+                            Label("Pegar chave gratuita em serpapi.com", systemImage: "safari")
+                                .font(.subheadline)
+                        }
+
+                        SecureField("Chave Ticketmaster (opcional p/ shows)", text: $settings.ticketmasterKey)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+
+                        Button {
+                            Task { await validarSerpApi() }
+                        } label: {
+                            HStack {
+                                if testando {
+                                    ProgressView()
+                                } else {
+                                    Image(systemName: "checkmark.shield")
+                                }
+                                Text(testando ? "Validando..." : "Validar chave SerpApi")
+                            }
+                        }
+                        .disabled(testando)
+
+                        if let resultadoTeste {
+                            Label(resultadoTeste, systemImage: testeOk ? "checkmark.circle.fill" : "xmark.circle.fill")
+                                .font(.footnote)
+                                .foregroundStyle(testeOk ? Theme.accent : .red)
+                        }
+                    } header: {
+                        Text("Chaves de API (salvas no Keychain)")
+                    } footer: {
+                        Text("Sua chave fica guardada apenas no Keychain do iPhone e é enviada diretamente para serpapi.com via HTTPS. A validação não gasta buscas da sua cota.")
                     }
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+
+                    Section {
+                        Toggle("Modo demonstração (preços simulados)", isOn: $settings.modoDemoLocal)
+                    } header: {
+                        Text("Testar sem chave")
+                    } footer: {
+                        Text("Quando ativo, todas as buscas geram preços simulados marcados com '(demo)' para você testar rotas, gráficos e alertas imediatamente.")
+                    }
+                } else {
+                    Section {
+                        TextField("URL do servidor (ex.: https://meu-app.onrender.com)", text: $settings.serverURL)
+                            .keyboardType(.URL)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+
+                        SecureField("Token (APP_TOKEN)", text: $settings.token)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+
+                        Button {
+                            Task { await testarServidorRemoto() }
+                        } label: {
+                            HStack {
+                                if testando {
+                                    ProgressView()
+                                } else {
+                                    Image(systemName: "network")
+                                }
+                                Text(testando ? "Testando..." : "Testar conexão")
+                            }
+                        }
+                        .disabled(testando)
+
+                        if let resultadoTeste {
+                            Label(resultadoTeste, systemImage: testeOk ? "checkmark.circle.fill" : "xmark.circle.fill")
+                                .font(.footnote)
+                                .foregroundStyle(testeOk ? Theme.accent : .red)
+                        }
+                    } header: {
+                        Text("Servidor Python Remoto")
+                    } footer: {
+                        Text("Não coloque google.com nem o IP do próprio iPhone. Se não tiver um servidor rodando, mude acima para 'Direto no iPhone (sem servidor)'.")
+                    }
                 }
 
                 Section("Notificações") {
@@ -78,7 +126,7 @@ struct ConfiguracoesView: View {
 
                 Section("Sobre") {
                     LabeledContent("Aplicativo", value: "Santini fligths")
-                    LabeledContent("Versão", value: "1.0.1 (2)")
+                    LabeledContent("Versão", value: "1.1.0 (3)")
                     LabeledContent("Compatibilidade", value: "iOS 17+ / iPhone 17 Pro Max")
                 }
             }
@@ -86,7 +134,26 @@ struct ConfiguracoesView: View {
         }
     }
 
-    private func testarConexao() async {
+    private func validarSerpApi() async {
+        testando = true
+        resultadoTeste = nil
+        defer { testando = false }
+
+        do {
+            let conta = try await LocalDataStore.shared.testarChaveSerpApi(settings.serpApiKey)
+            testeOk = true
+            if let rest = conta.buscasRestantes {
+                resultadoTeste = "Chave válida (\(conta.plano))! \(rest) buscas restantes."
+            } else {
+                resultadoTeste = "Chave válida (\(conta.plano))!"
+            }
+        } catch {
+            testeOk = false
+            resultadoTeste = error.localizedDescription
+        }
+    }
+
+    private func testarServidorRemoto() async {
         testando = true
         resultadoTeste = nil
         defer { testando = false }
