@@ -2,6 +2,8 @@ import SwiftUI
 
 enum AppTab: Hashable {
     case rotas
+    case ofertas
+    case sites
     case alertas
     case ajustes
 }
@@ -33,6 +35,14 @@ struct MainTabView: View {
                     Label("Rotas", systemImage: "airplane")
                 }
                 .tag(AppTab.rotas)
+
+            OfertasView()
+                .tabItem { Label("Ofertas", systemImage: "tag.fill") }
+                .tag(AppTab.ofertas)
+
+            SitesView()
+                .tabItem { Label("Sites", systemImage: "globe") }
+                .tag(AppTab.sites)
 
             AlertasView(alertasNaoLidos: $alertasNaoLidos)
                 .tabItem {

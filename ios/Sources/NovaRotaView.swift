@@ -65,7 +65,7 @@ struct NovaRotaView: View {
                         DatePicker(
                             "Data de volta",
                             selection: $dataVolta,
-                            in: Date()...,
+                            in: max(novaData, Date())...,
                             displayedComponents: .date
                         )
                     }
@@ -84,8 +84,18 @@ struct NovaRotaView: View {
                         .buttonStyle(.bordered)
                     }
 
+                    Button("Adicionar datas flexíveis (±3 dias)") {
+                        let hoje = Formatadores.stringISO(Date())
+                        let novas = (-3...3).map { Formatadores.stringISO(novaData.addingTimeInterval(Double($0) * 86_400)) }
+                        rota.datas = Array(Set(rota.datas + novas.filter { $0 >= hoje })).sorted()
+                        if let ultima = rota.datas.last.flatMap(Formatadores.parseISO), dataVolta < ultima {
+                            dataVolta = ultima.addingTimeInterval(7 * 86_400)
+                        }
+                    }
+                    .font(.subheadline)
+
                     if rota.datas.isEmpty {
-                        Text("Nenhuma data adicionada.")
+                        Text("Ao salvar, a data escolhida acima será usada.")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     } else {
@@ -148,6 +158,14 @@ struct NovaRotaView: View {
                     .disabled(salvando)
                 }
             }
+            .onChange(of: novaData) { _, nova in
+                if dataVolta < nova { dataVolta = nova.addingTimeInterval(7 * 86_400) }
+            }
+            .alert("Não foi possível salvar", isPresented: Binding(get: { erro != nil }, set: { if !$0 { erro = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(erro ?? "")
+            }
             .sheet(isPresented: $escolhendoOrigem) {
                 AirportPickerView(titulo: "Aeroporto de origem", codigoSelecionado: $rota.origem)
             }
@@ -172,6 +190,7 @@ struct NovaRotaView: View {
     private func salvar() async {
         erro = nil
         var copia = rota
+        if copia.datas.isEmpty { copia.datas = [Formatadores.stringISO(novaData)] }
         copia.dataVolta = idaEVolta ? Formatadores.stringISO(dataVolta) : nil
 
         let alvoLimpo = precoAlvoTexto

@@ -305,7 +305,7 @@ final class LocalDataStore {
             if a.coleta != b.coleta { return a.coleta < b.coleta }
             return a.data < b.data
         }
-        let historico: [PontoHistorico] = historicoOrd.prefix(360).map {
+        let historico: [PontoHistorico] = historicoOrd.suffix(360).map {
             PontoHistorico(data: $0.data, coleta: $0.coleta, preco: Self.arredondar($0.preco), detalhe: $0.detalhe)
         }
 
@@ -383,8 +383,8 @@ final class LocalDataStore {
                 do {
                     var params = [
                         URLQueryItem(name: "engine", value: "google_flights"),
-                        URLQueryItem(name: "departure_id", value: rota.origem),
-                        URLQueryItem(name: "arrival_id", value: rota.destino),
+                        URLQueryItem(name: "departure_id", value: Self.codigosAeroporto(rota.origem)),
+                        URLQueryItem(name: "arrival_id", value: Self.codigosAeroporto(rota.destino)),
                         URLQueryItem(name: "outbound_date", value: dataISO),
                         URLQueryItem(name: "type", value: rota.ehIdaEVolta ? "1" : "2"),
                     ]
@@ -474,6 +474,10 @@ final class LocalDataStore {
             for reg in novosRegistros where reg.tipo == "voo" {
                 avaliarAlerta(rota: rotaAtual, dataISO: reg.data, novoPreco: reg.preco, detalhe: reg.detalhe, agoraISO: agora)
             }
+            // Ao chegar preço real, descarta os simulados antigos desta rota
+            if !demo && novosRegistros.contains(where: { $0.tipo == "voo" }) {
+                snapshot.precos.removeAll { $0.rota == id && $0.detalhe.contains("(demo)") }
+            }
             snapshot.precos.append(contentsOf: novosRegistros)
             snapshot.rotas[currentIdx].coletando = false
             snapshot.rotas[currentIdx].ultimaColeta = agora
@@ -501,6 +505,9 @@ final class LocalDataStore {
         }
         let obj = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
         if let errMsg = obj["error"] as? String, !errMsg.isEmpty {
+            if errMsg.contains("hasn't returned any results") {
+                throw APIError.servidorErro(http.statusCode, "Nenhum voo encontrado para este trecho e data.")
+            }
             throw APIError.servidorErro(http.statusCode, "SerpApi: \(errMsg)")
         }
         guard (200...299).contains(http.statusCode) else {
@@ -572,6 +579,14 @@ final class LocalDataStore {
     }
 
     // MARK: - Helpers
+
+    // A SerpApi não aceita código de cidade (SAO, RIO, PAR): envia os aeroportos.
+    static func codigosAeroporto(_ codigo: String) -> String {
+        if let o = AirportCatalog.byCode(codigo), o.isAllAirports, !o.includedAirports.isEmpty {
+            return o.includedAirports.joined(separator: ",")
+        }
+        return codigo
+    }
 
     private static func arredondar(_ valor: Double) -> Double {
         (valor * 100.0).rounded() / 100.0
